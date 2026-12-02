@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
+### Changed
+
+- Released from its own repository, [emu198x/motorola-acia-6850](https://github.com/emu198x/motorola-acia-6850), with its history. No change to the code since 0.1.0.
+
+## 0.1.0
+
 ### Added
 
 - The MC6850 ACIA: control and status registers, the clock divider and word
