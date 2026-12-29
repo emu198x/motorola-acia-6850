@@ -248,6 +248,48 @@ impl Acia6850 {
         if self.control & 0x10 != 0 { 0xFF } else { 0x7F }
     }
 
+    /// Nothing is being sent or received, or waiting to be.
+    fn idle(&self) -> bool {
+        self.in_reset
+            || (self.tdr.is_none()
+                && self.tx_shift.is_none()
+                && self.rx_shift.is_none()
+                && self.rx_queue.is_empty())
+    }
+
+    /// How many clock edges can pass before one could change the interrupt
+    /// output, the status register or [`Self::receiving`], if the host leaves
+    /// the chip alone. `u32::MAX` when nothing is moving.
+    #[must_use]
+    pub fn quiet_ticks(&self) -> u32 {
+        if self.idle() {
+            return u32::MAX;
+        }
+        self.divider().saturating_sub(self.clock_count + 1)
+    }
+
+    /// Advance `ticks` clock edges, exactly as that many calls to
+    /// [`Self::tick`] would. An idle chip takes them in one step.
+    pub fn run(&mut self, ticks: u32) {
+        if self.in_reset {
+            return;
+        }
+        if !self.idle() {
+            for _ in 0..ticks {
+                self.tick();
+            }
+            return;
+        }
+        let divider = self.divider();
+        // A control write can leave the count past a smaller divider.
+        let first = divider.saturating_sub(self.clock_count).max(1);
+        self.clock_count = if ticks < first {
+            self.clock_count + ticks
+        } else {
+            (ticks - first) % divider
+        };
+    }
+
     /// One edge of the transmit/receive clock input.
     pub fn tick(&mut self) {
         if self.in_reset {
@@ -435,5 +477,62 @@ mod tests {
             back.tick();
         }
         assert_eq!(back.read(true), 7);
+    }
+
+    /// A small repeatable source of test values.
+    struct Lottery(u32);
+
+    impl Lottery {
+        fn draw(&mut self, below: u32) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            self.0 % below
+        }
+    }
+
+    #[test]
+    fn many_ticks_in_one_step_match_single_ticks() {
+        let mut lottery = Lottery(0x2468_ACE1);
+        let mut one_by_one = Acia6850::new();
+        let mut in_steps = Acia6850::new();
+        let mut idle_steps = 0;
+        for turn in 0..20_000 {
+            let value = lottery.draw(256) as u8;
+            let act = lottery.draw(8);
+            for acia in [&mut one_by_one, &mut in_steps] {
+                match act {
+                    0 => acia.write(false, value),
+                    1 => acia.write(true, value),
+                    2 => acia.receive(value),
+                    3 => {
+                        acia.read(true);
+                    }
+                    _ => {}
+                }
+            }
+            let ticks = lottery.draw(1_500);
+            let quiet = in_steps.quiet_ticks();
+            let before = (in_steps.irq(), in_steps.status(), in_steps.receiving());
+            idle_steps += u32::from(quiet == u32::MAX && ticks > 0);
+            for tick in 0..ticks {
+                one_by_one.tick();
+                if tick < quiet {
+                    let now = (
+                        one_by_one.irq(),
+                        one_by_one.status(),
+                        one_by_one.receiving(),
+                    );
+                    assert_eq!(now, before, "turn {turn} tick {tick}");
+                }
+            }
+            in_steps.run(ticks);
+            assert_eq!(
+                format!("{in_steps:?}"),
+                format!("{one_by_one:?}"),
+                "turn {turn}"
+            );
+        }
+        assert!((2_000..19_000).contains(&idle_steps), "{idle_steps}");
     }
 }
