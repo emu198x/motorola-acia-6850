@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/emu198x/motorola-acia-6850/compare/emu198x-motorola-acia-6850-v0.1.1...emu198x-motorola-acia-6850-v0.1.2) - 2026-12-29
+
+### Performance
+
+- run an idle 6850 through many ticks at once
+
 ## [0.1.1] - 2026-12-02
 
 ### Changed
